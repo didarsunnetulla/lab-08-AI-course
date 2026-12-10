@@ -22,14 +22,28 @@ def train(args: argparse.Namespace) -> None:
         raise ValueError("--fee and --seed must be non-negative")
     if args.days < 1:
         raise ValueError("--days must be at least 1")
-    if not 0 < args.alpha <= 1:
+    if args.alpha is not None and not 0 < args.alpha <= 1:
         raise ValueError("--alpha must be in (0, 1]")
-    if not args.half_life > 0:
+    if args.half_life is not None and not args.half_life > 0:
         raise ValueError("--half-life must be positive")
-    if not 0 <= args.epsilon <= 1:
+    if args.epsilon is not None and not 0 <= args.epsilon <= 1:
         raise ValueError("--epsilon must be in [0, 1]")
 
-    run = TrainingRun.start(Settings(args.fee, args.seed, args.alpha, args.half_life, args.epsilon))
+    if args.resume is None:
+        run = TrainingRun.start(Settings(
+            fee=args.fee,
+            seed=args.seed,
+            alpha=DEFAULT_ALPHA if args.alpha is None else args.alpha,
+            half_life=DEFAULT_HALF_LIFE if args.half_life is None else args.half_life,
+            epsilon=DEFAULT_EPSILON if args.epsilon is None else args.epsilon,
+        ))
+    else:
+        run = load_checkpoint(args.resume)
+        for setting in ("fee", "seed", "alpha", "half_life", "epsilon"):
+            supplied = getattr(args, setting)
+            if supplied is not None and supplied != getattr(run.settings, setting):
+                flag = setting.replace("_", "-")
+                raise ValueError(f"--{flag} does not match the checkpoint")
     run.train(args.days)
     save_checkpoint(args.out, run)
 
@@ -84,9 +98,10 @@ def main() -> int:
     train_parser.add_argument("--days", type=int, required=True, help="days to train in this run")
     train_parser.add_argument("--seed", type=int, required=True)
     train_parser.add_argument("--out", type=Path, required=True)
-    train_parser.add_argument("--alpha", type=float, default=DEFAULT_ALPHA)
-    train_parser.add_argument("--half-life", type=float, default=DEFAULT_HALF_LIFE)
-    train_parser.add_argument("--epsilon", type=float, default=DEFAULT_EPSILON)
+    train_parser.add_argument("--resume", type=Path, help="continue from this checkpoint")
+    train_parser.add_argument("--alpha", type=float)
+    train_parser.add_argument("--half-life", type=float)
+    train_parser.add_argument("--epsilon", type=float)
     train_parser.set_defaults(handler=train)
 
     evaluate_parser = commands.add_parser("evaluate", help="score the saved policy")
